@@ -994,7 +994,34 @@ fn emit_table(
     w.push("\\end{tabular}\n\\end{center}\n");
 }
 
-/// Tabelle im eigenen Satz des Modulautors: Anfang, je Zeile die Vorlage
+/// Setzt eine Zeilenvorlage auf eine eigene Quelltextzeile: `#1`…`#9`
+/// ruft `cell` mit der Spaltenstelle auf, `##` ergibt `#`.
+fn fill_template(w: &mut Writer, template: &str, mut cell: impl FnMut(&mut Writer, usize)) {
+    let template = template.replace(['\n', '\r'], " ");
+    let mut rest = template.as_str();
+    while let Some(at) = rest.find('#') {
+        w.push(&rest[..at]);
+        let after = &rest[at + 1..];
+        match after.chars().next() {
+            Some('#') => {
+                w.push("#");
+                rest = &after[1..];
+            }
+            Some(d @ '1'..='9') => {
+                cell(w, d as usize - '1' as usize);
+                rest = &after[1..];
+            }
+            _ => {
+                w.push("#");
+                rest = after;
+            }
+        }
+    }
+    w.push(rest);
+    w.push("\n");
+}
+
+/// Tabelle im eigenen Satz des Modulautors: Anfang, Kopfzeile, je Zeile die Vorlage
 /// mit `#1`…`#9` für die Zellen, Ende. Jede Zeile steht auf einer eigenen
 /// Quelltextzeile, damit SyncTeX die Zellen zuordnen kann.
 fn emit_table_template(
@@ -1018,54 +1045,44 @@ fn emit_table_template(
         w.push(begin);
         w.push("\n");
     }
-    let row_template = template.row.replace(['\n', '\r'], " ");
-    w.spanned(ctx.field_origin(rows), |w| {
-        for (ri, row) in data.iter().enumerate() {
-            let mut rest = row_template.as_str();
-            while let Some(at) = rest.find('#') {
-                w.push(&rest[..at]);
-                let after = &rest[at + 1..];
-                match after.chars().next() {
-                    Some('#') => {
-                        w.push("#");
-                        rest = &after[1..];
-                    }
-                    Some(d @ '1'..='9') => {
-                        let i = d as usize - '1' as usize;
-                        rest = &after[1..];
-                        let Some(c) = cols.get(i) else { continue };
-                        // Fortsetzung einer verbundenen Zelle: leer.
-                        if ri > 0 && row.merged.contains(&c.id) {
-                            continue;
-                        }
-                        let cell = row.cells.get(&c.id).map(String::as_str).unwrap_or("");
-                        let origin = Origin::Cell {
-                            part: ctx.part.clone(),
-                            path: rows_path.clone(),
-                            row: row.id.clone(),
-                            column: c.id.clone(),
-                            index: i,
-                        };
-                        let mut content = if c.latex {
-                            cell.to_owned()
-                        } else {
-                            escape_text(cell)
-                        };
-                        if let (Some(unit), UnitPlacement::Value) = (&c.unit, c.unit_placement) {
-                            if !cell.trim().is_empty() {
-                                let _ = write!(content, "~{}", escape_text(unit));
-                            }
-                        }
-                        w.spanned(origin, |w| w.push(&content));
-                    }
-                    _ => {
-                        w.push("#");
-                        rest = after;
-                    }
+    if !template.head.trim().is_empty() {
+        fill_template(w, &template.head, |w, i| {
+            if let Some(c) = cols.get(i) {
+                emit_text(w, ctx, &c.header, false);
+                if let (Some(unit), UnitPlacement::Header) = (&c.unit, c.unit_placement) {
+                    let _ = write!(w.out.text, " [{}]", escape_text(unit));
                 }
             }
-            w.push(rest);
-            w.push("\n");
+        });
+    }
+    w.spanned(ctx.field_origin(rows), |w| {
+        for (ri, row) in data.iter().enumerate() {
+            fill_template(w, &template.row, |w, i| {
+                let Some(c) = cols.get(i) else { return };
+                // Fortsetzung einer verbundenen Zelle: leer.
+                if ri > 0 && row.merged.contains(&c.id) {
+                    return;
+                }
+                let cell = row.cells.get(&c.id).map(String::as_str).unwrap_or("");
+                let origin = Origin::Cell {
+                    part: ctx.part.clone(),
+                    path: rows_path.clone(),
+                    row: row.id.clone(),
+                    column: c.id.clone(),
+                    index: i,
+                };
+                let mut content = if c.latex {
+                    cell.to_owned()
+                } else {
+                    escape_text(cell)
+                };
+                if let (Some(unit), UnitPlacement::Value) = (&c.unit, c.unit_placement) {
+                    if !cell.trim().is_empty() {
+                        let _ = write!(content, "~{}", escape_text(unit));
+                    }
+                }
+                w.spanned(origin, |w| w.push(&content));
+            });
         }
     });
     if data.is_empty() && ctx.inst.required {

@@ -139,8 +139,10 @@ pub enum ElView {
         caption: Option<String>,
         columns: Vec<ColView>,
         rows: Vec<RowView>,
-        /// Eigener LaTeX-Satz: Spalten stehen fest, im PDF keine Kopfzeile.
+        /// Eigener LaTeX-Satz: Spalten stehen fest.
         fixed: bool,
+        /// Im PDF steht eine Kopfzeile aus den Spaltenköpfen.
+        header: bool,
     },
     Image {
         field: String,
@@ -336,6 +338,7 @@ fn elements(
                     path,
                     rows_path,
                     fixed: latex.is_some(),
+                    header: latex.as_ref().is_none_or(|t| !t.head.trim().is_empty()),
                 }
             }
             ElementKind::Image { path, width } => {

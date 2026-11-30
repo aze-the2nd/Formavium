@@ -504,6 +504,7 @@ fn table_with_own_layout_fills_its_row_template() {
     };
     *latex = Some(TableLatex {
         begin: format!("{bs}begin{{eigen}}"),
+        head: format!("{bs}kopf{{#1}}{{#3}}"),
         row: format!("{bs}zeile{{#1}}{{#3}}{{#2}}##"),
         end: format!("{bs}end{{eigen}}"),
     });
@@ -525,11 +526,12 @@ fn table_with_own_layout_fills_its_row_template() {
     let begin = text.find(&format!("{bs}begin{{eigen}}")).expect("Anfang");
     let body = &text[begin..text.find(&format!("{bs}end{{eigen}}")).expect("Ende")];
     let lines: Vec<&str> = body.lines().collect();
+    assert_eq!(lines[1], format!("{bs}kopf{{Bezeichnung}}{{Länge [mm]}}"));
     assert_eq!(
-        lines[1],
+        lines[2],
         format!("{bs}zeile{{Schraube M4}}{{20}}{{12~Stk.}}#")
     );
-    assert_eq!(lines[2], format!("{bs}zeile{{}}{{12,5}}{{4~Stk.}}#"));
+    assert_eq!(lines[3], format!("{bs}zeile{{}}{{12,5}}{{4~Stk.}}#"));
     assert!(!text.contains(&format!("{bs}begin{{tabular}}")));
     assert!(!body.contains("multirow"));
 

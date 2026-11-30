@@ -136,6 +136,7 @@ fn table_with_own_layout_maps_cells() {
     // fort und bekommt statt der vollen Linie nur eine Teillinie.
     *latex = Some(TableLatex {
         begin: r"\begin{tabular}{|p{3cm}|r|l|}".into(),
+        head: String::new(),
         row: r"\kd{#1}{#2}{#3}".into(),
         end: r"\hline\end{tabular}".into(),
     });

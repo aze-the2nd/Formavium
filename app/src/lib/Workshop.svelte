@@ -466,19 +466,19 @@
           Für Firmenlayouts: Anfang und Ende der Tabelle, dazu eine Zeile mit <code>#1</code>, <code>#2</code> … für die
           Zellen. Die Spalten stehen dann fest; Zeilen fügt man im Dokument frei hinzu. Eine verbundene Zelle ist leer.
         </p>
-        {#each [['begin', 'Anfang', '\\begin{tabular}{|l|l|}'], ['row', 'Zeile', '\\hline #1 & #2 \\\\'], ['end', 'Ende', '\\hline\\end{tabular}']] as [key, name, hint] (key)}
+        {#each [['begin', 'Anfang', '\\begin{tabular}{|l|l|}'], ['head', 'Kopf', '\\hline #1 & #2 \\\\'], ['row', 'Zeile', '\\hline #1 & #2 \\\\'], ['end', 'Ende', '\\hline\\end{tabular}']] as [key, name, hint] (key)}
           <label class="pair satz">
             <span class="tag muted">{name}</span>
             <div class="code">
               <EditableText
-                value={el.latex?.[key as 'begin' | 'row' | 'end'] ?? ''}
+                value={el.latex?.[key as 'begin' | 'head' | 'row' | 'end'] ?? ''}
                 label="{name} des Tabellensatzes"
                 placeholder={hint}
                 onCommit={(v: string) =>
                   editElement(el.id, (x) => {
                     if (x.kind !== 'table') return;
-                    const next = { begin: '', row: '', end: '', ...(x.latex ?? {}), [key]: v.trim() };
-                    x.latex = next.begin || next.row || next.end ? next : null;
+                    const next = { begin: '', head: '', row: '', end: '', ...(x.latex ?? {}), [key]: v.trim() };
+                    x.latex = next.begin || next.head || next.row || next.end ? next : null;
                   })}
               />
             </div>

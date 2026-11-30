@@ -648,17 +648,18 @@
             {/each}
           </tr>
         {/if}
-        {#if !t.fixed}
+        {#if t.header}
           <tr class="head">
             {#if grid}<th class="corner"></th>{/if}
             {#each t.columns as c, i (c.id)}
               <th
                 data-col={i}
+                class:still={t.fixed}
                 style:text-align={c.align}
                 class:over={colDrag?.active && colDrag.over === i && colDrag.from !== i}
                 class:moving={colDrag?.active && colDrag.from === i}
-                title="Klick wählt die Spalte, Ziehen verschiebt sie, Doppelklick benennt um"
-                onpointerdown={(e) => headDown(e, i)}
+                title={t.fixed ? 'Klick wählt die Spalte, Doppelklick benennt um' : 'Klick wählt die Spalte, Ziehen verschiebt sie, Doppelklick benennt um'}
+                onpointerdown={(e) => (t.fixed ? selectColumn(i) : headDown(e, i))}
                 onpointermove={headMove}
                 onpointerup={headUp}
                 onpointercancel={() => (colDrag = null)}
@@ -846,6 +847,9 @@
     overflow: hidden;
     text-overflow: ellipsis;
     cursor: var(--cur-grab);
+  }
+  .head th.still {
+    cursor: default;
   }
   .head th:hover {
     background: var(--grid-head-hover);

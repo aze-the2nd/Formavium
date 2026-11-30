@@ -295,6 +295,10 @@ pub struct TableLatex {
     /// Vor der ersten Zeile, etwa `\begin{tabular}{|l|l|}`.
     #[serde(default)]
     pub begin: String,
+    /// Kopfzeile aus den Spaltenköpfen, wie `row` mit `#1` bis `#9`. Leer:
+    /// keine Kopfzeile.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub head: String,
     /// Eine Zeile. `#1` bis `#9` stehen für die Zellen in Spaltenfolge,
     /// `##` für ein `#`. Die Fortsetzung einer verbundenen Zelle ist leer.
     pub row: String,

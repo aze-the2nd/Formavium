@@ -92,8 +92,9 @@ Braucht ein Modul eigene Pakete oder Befehle, gehören sie in seinen
 Vorlage sie vorgeben, und das Modul funktioniert in jedem Dokument.
 
 Eine Tabelle kann statt des Standardgitters einen **eigenen LaTeX-Satz**
-haben, etwa für ein Firmenlayout: Anfang, Ende und eine Zeile mit `#1`,
-`#2` … für die Zellen, zum Beispiel `\kenndaten{#1}{#2}`. Die Spalten
+haben, etwa für ein Firmenlayout: Anfang, Ende, optional eine Kopfzeile
+aus den Spaltenköpfen und eine Zeile mit `#1`, `#2` … für die Zellen, zum
+Beispiel `\Kennwert{#1}{#2}{#3}`. Die Spalten
 stehen dann fest, Zeilen fügt man im Dokument wie gewohnt hinzu, und eine
 verbundene Zelle kommt leer an, sodass der eigene Befehl sie als
 Fortsetzung der Zeile darüber setzen kann.

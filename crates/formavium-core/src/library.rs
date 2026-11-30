@@ -473,21 +473,23 @@ fn validate_body<'a>(
                     if t.row.trim().is_empty() {
                         return Err("Der Zeilensatz der Tabelle ist leer".into());
                     }
-                    let mut rest = t.row.as_str();
-                    while let Some(at) = rest.find('#') {
-                        let after = &rest[at + 1..];
-                        match after.chars().next() {
-                            Some('#') => rest = &after[1..],
-                            Some(d @ '1'..='9') => {
-                                if d as usize - '0' as usize > columns.len() {
-                                    return Err(format!(
-                                        "Der Zeilensatz nennt #{d}, die Tabelle hat aber nur {} Spalten",
-                                        columns.len()
-                                    ));
+                    for (what, template) in [("Zeilensatz", &t.row), ("Kopfzeilensatz", &t.head)] {
+                        let mut rest = template.as_str();
+                        while let Some(at) = rest.find('#') {
+                            let after = &rest[at + 1..];
+                            match after.chars().next() {
+                                Some('#') => rest = &after[1..],
+                                Some(d @ '1'..='9') => {
+                                    if d as usize - '0' as usize > columns.len() {
+                                        return Err(format!(
+                                            "Der {what} nennt #{d}, die Tabelle hat aber nur {} Spalten",
+                                            columns.len()
+                                        ));
+                                    }
+                                    rest = &after[1..];
                                 }
-                                rest = &after[1..];
+                                _ => rest = after,
                             }
-                            _ => rest = after,
                         }
                     }
                 }
