@@ -6,7 +6,7 @@
   import EditableText from './EditableText.svelte';
   import ElementView from './ElementView.svelte';
   import Inspector from './Inspector.svelte';
-  import { editor } from './editor.svelte';
+  import { editor, finishRequest } from './editor.svelte';
   import { openMenu, openMenuBelow, type MenuItem } from './menus.svelte';
   import { call, type Command, type Doc, type El, type ModulePart, type PartView } from './api';
 
@@ -316,20 +316,32 @@
     const req = editor.request;
     if (!req || !root) return;
     const t = req.target;
-    tick().then(() => {
+    const seq = req.seq;
+    tick().then(async () => {
       const li = partEl(t.part);
-      if (!li) return;
+      if (!li) {
+        finishRequest(seq);
+        return;
+      }
       selected = t.part;
-      if (collapsed.includes(t.part)) toggleCollapse(t.part);
+      if (collapsed.includes(t.part)) {
+        toggleCollapse(t.part);
+        await tick();
+      }
       let el: HTMLElement | null = null;
       if (t.row && t.path) {
         // Listenpunkt; Tabellenzellen übernimmt die Tabelle selbst.
         el = li.querySelector<HTMLElement>(`[data-list="${CSS.escape(t.path)}"] [data-item="${CSS.escape(t.row)}"]`);
-        if (!el) return;
+        if (!el) {
+          finishRequest(seq);
+          return;
+        }
       } else if (t.path) {
         const host = li.querySelector<HTMLElement>(`[data-field="${CSS.escape(t.path)}"]`);
         el = host?.querySelector<HTMLElement>('input, textarea, [tabindex="0"]') ?? host ?? null;
       }
+      // Genau einmal: Spätere Änderungen am Dokument springen nicht erneut.
+      finishRequest(seq);
       const target = el ?? li;
       target.focus({ preventScroll: true });
       target.scrollIntoView({ block: 'center', behavior: 'smooth' });

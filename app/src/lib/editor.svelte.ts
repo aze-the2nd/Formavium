@@ -51,6 +51,15 @@ export function requestFocus(target: Target) {
   editor.request = { target, seq: ++seq };
 }
 
+/**
+ * Sprungwunsch als erledigt markieren. Ein Wunsch wird genau einmal
+ * ausgeführt; bliebe er stehen, holte jede spätere Änderung des Dokuments
+ * den Cursor an diese Stelle zurück.
+ */
+export function finishRequest(done: number) {
+  if (editor.request?.seq === done) editor.request = null;
+}
+
 export function seedInspector(text: string) {
   editor.inspectorSeed = { text, seq: ++seq };
 }

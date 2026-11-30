@@ -4,9 +4,9 @@
   // Eingabe, F2, Doppelklick), Bereiche kopieren, einfügen, leeren und
   // verbinden. Drei Bearbeitungsarten: direkt in der Zelle, Raster mit
   // Eingabezeile, Zelleditor unten in der Ansicht.
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import EditableText from './EditableText.svelte';
-  import { editor, seedInspector, type Target } from './editor.svelte';
+  import { editor, finishRequest, seedInspector, type Target } from './editor.svelte';
   import { openMenu, type MenuItem } from './menus.svelte';
   import { texPreview } from './texpreview';
   import type { Col, Command, Doc, El } from './api';
@@ -137,15 +137,22 @@
     };
   });
 
-  // Sprung aus der PDF-Vorschau.
+  // Sprung aus der PDF-Vorschau. Nur der Wunsch selbst löst ihn aus, nicht
+  // jede neue Fassung der Tabelle (sonst springt der Cursor beim Tippen in
+  // anderen Feldern hierher zurück).
   $effect(() => {
     const req = editor.request;
-    if (!req || req.target.part !== part || req.target.path !== t.rows_path || !req.target.row) return;
-    const r = rowIndex(req.target.row);
-    const c = req.target.column ? colIndex(req.target.column) : 0;
-    if (r < 0 || c < 0) return;
-    focused = true;
-    select({ r, c });
+    if (!req) return;
+    untrack(() => {
+      const { target } = req;
+      if (target.part !== part || target.path !== t.rows_path || !target.row) return;
+      finishRequest(req.seq);
+      const r = rowIndex(target.row);
+      const c = target.column ? colIndex(target.column) : 0;
+      if (r < 0 || c < 0) return;
+      focused = true;
+      select({ r, c });
+    });
   });
 
   // --- Befehle ---
