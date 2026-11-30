@@ -18,9 +18,19 @@
         ['Strg+S', 'Speichern'],
         ['Strg+P', 'Als PDF speichern'],
         ['Strg+Umschalt+E', 'LaTeX exportieren'],
-        ['Strg+W', 'Dokument schließen'],
+        ['Strg+W', 'Tab schließen'],
         ['Strg+Z / Strg+Y', 'Rückgängig / Wiederholen'],
         ['Strg+Umschalt+F', 'Feedback senden'],
+      ],
+    },
+    {
+      title: 'Tabs und Fenster',
+      keys: [
+        ['Strg+T', 'Neuer Tab'],
+        ['Strg+Tab / Strg+Umschalt+Tab', 'Nächster / voriger Tab'],
+        ['Mittlere Maustaste auf einem Tab', 'Tab schließen'],
+        ['Tab ziehen', 'Umordnen, in ein anderes Fenster ziehen oder außerhalb loslassen für ein neues Fenster'],
+        ['Strg+Umschalt+N', 'Nerd-Modus ein und aus'],
       ],
     },
     {

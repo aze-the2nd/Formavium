@@ -127,15 +127,28 @@ export type Command =
 
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
-export async function call<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
+// Jeder Tab hat im Kern eine eigene Sitzung. Die Dokumentansicht spricht
+// immer mit dem aktiven Tab ihres Fensters.
+let activeTab = '';
+export function setActiveTab(tab: string) {
+  activeTab = tab;
+}
+
+/** Befehl an den aktiven Tab. */
+export function call<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
+  return callTab<T>(activeTab, name, args);
+}
+
+/** Befehl an einen bestimmten Tab (`tab_new`, `tabs` gelten dem Kern selbst). */
+export async function callTab<T>(tab: string, name: string, args: Record<string, unknown> = {}): Promise<T> {
   if (isTauri) {
     const { invoke } = await import('@tauri-apps/api/core');
-    return invoke<T>('call', { name, args });
+    return invoke<T>('call', { tab, name, args });
   }
   const res = await fetch('/api/call', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ name, args }),
+    body: JSON.stringify({ tab, name, args }),
   });
   if (!res.ok) throw new Error(`Dev-Bridge antwortet mit ${res.status}`);
   const body = await res.json();
@@ -146,10 +159,10 @@ export async function call<T>(name: string, args: Record<string, unknown> = {}):
 export async function fetchPdf(): Promise<Uint8Array | null> {
   if (isTauri) {
     const { invoke } = await import('@tauri-apps/api/core');
-    const buf = await invoke<ArrayBuffer | null>('pdf');
+    const buf = await invoke<ArrayBuffer | null>('pdf', { tab: activeTab });
     return buf ? new Uint8Array(buf) : null;
   }
-  const res = await fetch('/api/pdf', { cache: 'no-store' });
+  const res = await fetch(`/api/pdf?tab=${encodeURIComponent(activeTab)}`, { cache: 'no-store' });
   if (!res.ok) return null;
   return new Uint8Array(await res.arrayBuffer());
 }
@@ -159,9 +172,11 @@ export async function fetchResource(path: string): Promise<Uint8Array<ArrayBuffe
   try {
     if (isTauri) {
       const { invoke } = await import('@tauri-apps/api/core');
-      return new Uint8Array(await invoke<ArrayBuffer>('resource', { path }));
+      return new Uint8Array(await invoke<ArrayBuffer>('resource', { tab: activeTab, path }));
     }
-    const res = await fetch(`/api/resource?path=${encodeURIComponent(path)}`, { cache: 'no-store' });
+    const res = await fetch(`/api/resource?tab=${encodeURIComponent(activeTab)}&path=${encodeURIComponent(path)}`, {
+      cache: 'no-store',
+    });
     return res.ok ? new Uint8Array(await res.arrayBuffer()) : null;
   } catch {
     return null;

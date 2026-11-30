@@ -1,7 +1,7 @@
 import { mount } from 'svelte';
-import App from './App.svelte';
+import Shell from './Shell.svelte';
 import './styles.css';
 
-const app = mount(App, { target: document.getElementById('app')! });
+const app = mount(Shell, { target: document.getElementById('app')! });
 
 export default app;

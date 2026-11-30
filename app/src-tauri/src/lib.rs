@@ -1,40 +1,47 @@
 //! Desktop-Hülle: reicht Befehle der Oberfläche an die Sitzung weiter.
 //!
 //! Dokumentzugriffe laufen ausschließlich über den Rust-Kern (`call`, `pdf`,
-//! `resource`). Dazu kommen Feedback als GitHub-Issue, das Öffnen von
+//! `resource`), je Tab eine Sitzung. Tabs lassen sich in neue Fenster
+//! ziehen (`open_window`). Dazu kommen Feedback als GitHub-Issue, das Öffnen von
 //! Adressen des eigenen Repositorys und die Plugins für Dateidialoge und
 //! Updates.
 
 mod feedback;
 
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use formavium_render::{locate_tectonic, TectonicEngine};
-use formavium_session::{install_seed_cache, Session};
+use formavium_session::{install_seed_cache, Hub};
 use serde_json::{json, Value};
 use tauri::ipc::Response;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 
-struct AppState(Mutex<Session>);
+struct AppState(Mutex<Hub>);
 
 #[tauri::command]
-fn call(state: State<'_, AppState>, name: String, args: Value) -> Result<Value, String> {
+fn call(
+    state: State<'_, AppState>,
+    tab: String,
+    name: String,
+    args: Value,
+) -> Result<Value, String> {
     state
         .0
         .lock()
         .map_err(|_| "Sitzung nicht verfügbar".to_owned())?
-        .call(&name, &args)
+        .call(&tab, &name, &args)
 }
 
-/// Angezeigtes PDF als Rohbytes (ohne JSON-Umweg).
+/// Angezeigtes PDF eines Tabs als Rohbytes (ohne JSON-Umweg).
 #[tauri::command]
-fn pdf(state: State<'_, AppState>) -> Result<Response, String> {
-    let mut session = state
+fn pdf(state: State<'_, AppState>, tab: String) -> Result<Response, String> {
+    let mut hub = state
         .0
         .lock()
         .map_err(|_| "Sitzung nicht verfügbar".to_owned())?;
-    match session.pdf() {
+    match hub.session(&tab)?.pdf() {
         Some((_, bytes)) => Ok(Response::new(bytes.as_ref().clone())),
         None => Err("Kein PDF vorhanden".into()),
     }
@@ -42,15 +49,45 @@ fn pdf(state: State<'_, AppState>) -> Result<Response, String> {
 
 /// Bild neben der Arbeitsdatei für die Anzeige im visuellen Editor.
 #[tauri::command]
-fn resource(state: State<'_, AppState>, path: String) -> Result<Response, String> {
-    let session = state
+fn resource(state: State<'_, AppState>, tab: String, path: String) -> Result<Response, String> {
+    let mut hub = state
         .0
         .lock()
         .map_err(|_| "Sitzung nicht verfügbar".to_owned())?;
-    match session.resource(&path) {
+    match hub.session(&tab)?.resource(&path) {
         Some((_, bytes)) => Ok(Response::new(bytes)),
         None => Err(format!("Bild „{path}“ nicht gefunden")),
     }
+}
+
+static WINDOWS: AtomicU32 = AtomicU32::new(1);
+
+/// Öffnet ein neues Fenster mit einem Tab, etwa nachdem er aus einem
+/// Fenster gezogen wurde. Ohne Tab beginnt das Fenster leer. `x`, `y`:
+/// Bildschirmposition, an der der Tab losgelassen wurde.
+#[tauri::command]
+async fn open_window(
+    app: AppHandle,
+    tab: Option<String>,
+    x: Option<f64>,
+    y: Option<f64>,
+) -> Result<String, String> {
+    let label = format!("fenster-{}", WINDOWS.fetch_add(1, Ordering::Relaxed));
+    let url = match &tab {
+        Some(t) => format!("index.html?tab={t}"),
+        None => "index.html".into(),
+    };
+    let mut builder =
+        tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::App(url.into()))
+            .title("Formavium")
+            .inner_size(1280.0, 840.0)
+            .min_inner_size(900.0, 560.0)
+            .disable_drag_drop_handler();
+    if let (Some(x), Some(y)) = (x, y) {
+        builder = builder.position((x - 120.0).max(0.0), (y - 20.0).max(0.0));
+    }
+    builder.build().map_err(|e| e.to_string())?;
+    Ok(label)
 }
 
 fn agent(app: &AppHandle) -> String {
@@ -154,7 +191,10 @@ pub fn run() {
         // Fenster nach vorn und beendet sich. So kann auch kein Update aus
         // dem zweiten Start die laufende Sitzung beenden.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(window) = app.get_webview_window("main") {
+            let window = app
+                .get_webview_window("main")
+                .or_else(|| app.webview_windows().into_values().next());
+            if let Some(window) = window {
                 let _ = window.unminimize();
                 let _ = window.show();
                 let _ = window.set_focus();
@@ -165,9 +205,8 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let engine = engine(app)?;
-            let mut session = Session::new(Arc::new(engine));
-            session.set_library_dir(library_dir(app));
-            app.manage(AppState(Mutex::new(session)));
+            let hub = Hub::new(Arc::new(engine), library_dir(app));
+            app.manage(AppState(Mutex::new(hub)));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -179,7 +218,8 @@ pub fn run() {
             feedback_clear_token,
             feedback_submit,
             open_repo_url,
-            reveal_library
+            reveal_library,
+            open_window
         ])
         .run(tauri::generate_context!())
         .expect("Formavium konnte nicht gestartet werden");

@@ -4,11 +4,13 @@
 //! JSON heraus) und [`Session::pdf`] mit dem Kern. Die Tauri-Hülle und die
 //! Dev-Bridge für den Browser nutzen dieselbe Schnittstelle.
 
+mod hub;
 mod libview;
 mod sync;
 mod texcache;
 mod views;
 
+pub use hub::Hub;
 pub use libview::*;
 pub use texcache::install_seed_cache;
 
@@ -21,7 +23,7 @@ use base64::Engine as _;
 use formavium_core::io::{self, FileStamp};
 use formavium_core::latex::{byte_to_utf16, is_safe_resource_path, utf16_to_byte};
 use formavium_core::library::{slug, Library, ModuleEntry};
-use formavium_core::source_edit::{plan_source_change, SourceChange, SourcePlan};
+use formavium_core::source_edit::{plan_free_change, plan_source_change, SourceChange, SourcePlan};
 use formavium_core::{
     export, generate, Command, Element, ElementKind, FieldDef, FieldKind, Generated, Id, ModuleDef,
     ModuleRef, PartContent, Revision, Text, Value, Workspace,
@@ -139,6 +141,28 @@ impl Session {
 
     pub fn library_dir(&self) -> Option<&Path> {
         self.library.user_dir()
+    }
+
+    /// Die Engine dieser Sitzung, für weitere Sitzungen.
+    pub fn engine(&self) -> Arc<dyn Engine> {
+        Arc::clone(&self.engine.0)
+    }
+
+    /// Pfad des geöffneten Dokuments.
+    pub fn path(&self) -> Option<&Path> {
+        self.doc.as_ref().map(|d| d.path.as_path())
+    }
+
+    /// Kurzangaben für Tabs: Pfad, Titel, ungespeichert.
+    pub fn summary(&self) -> Json {
+        match &self.doc {
+            Some(d) => json!({
+                "path": d.path,
+                "title": d.ws.project().title,
+                "dirty": d.ws.is_dirty(),
+            }),
+            None => json!({ "path": null, "title": null, "dirty": false }),
+        }
     }
 
     /// Einziger Einstieg für Befehle der Oberfläche.
@@ -635,6 +659,8 @@ impl Session {
         let to16: usize = arg(args, "to")?;
         let insert: String = arg(args, "insert")?;
         let allow_convert: bool = arg::<Option<bool>>(args, "allow_convert")?.unwrap_or(false);
+        // Nerd-Modus: alles bearbeitbar, Abschnitte werden ohne Rückfrage frei.
+        let nerd: bool = arg::<Option<bool>>(args, "nerd")?.unwrap_or(false);
         let doc = self.doc_ref()?;
         if base != doc.ws.revision() {
             return Ok(json!({
@@ -649,10 +675,19 @@ impl Session {
             return Err("Position außerhalb des Quelltexts".into());
         };
         let change = SourceChange { from, to, insert };
-        match plan_source_change(doc.ws.project(), &doc.generated, &change) {
+        let guided = plan_source_change(doc.ws.project(), &doc.generated, &change);
+        let plan = if nerd {
+            plan_free_change(doc.ws.project(), &doc.generated, &change)
+        } else {
+            guided.clone()
+        };
+        let converted = matches!(guided, SourcePlan::Convert { .. });
+        match plan {
             SourcePlan::Apply(cmd) => {
                 self.apply(base, cmd)?;
-                Ok(json!({ "outcome": "applied", "doc": self.doc_json()? }))
+                Ok(
+                    json!({ "outcome": "applied", "converted": nerd && converted, "doc": self.doc_json()? }),
+                )
             }
             SourcePlan::Convert { modules, command } if allow_convert => {
                 let _ = modules;

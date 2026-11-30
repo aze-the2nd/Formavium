@@ -7,7 +7,7 @@
 //! erzeugte Rahmenzeilen (`\begin{document}` usw.) sind nicht bearbeitbar.
 
 use crate::edit::Command;
-use crate::latex::{unescape_text, Generated, Origin, Span};
+use crate::latex::{unescape_text, Generated, HeaderKind, Origin, Span};
 use crate::model::{FieldKind, Id, ModuleInstance, PartContent, Project, Value};
 
 /// Eine Änderung im Quelltext, in Bytepositionen des erzeugten Texts.
@@ -113,6 +113,51 @@ pub fn plan_source_change(
         SourcePlan::Apply(command)
     } else {
         SourcePlan::Convert { modules, command }
+    }
+}
+
+/// Nerd-Modus: Jede Stelle ist bearbeitbar, ohne Rückfrage.
+///
+/// - Felder, Zellen, freie Teile und der Vorspann wie gewohnt.
+/// - Vom Modul erzeugte Struktur: Der Abschnitt wird zu freiem LaTeX.
+/// - Vorspann eines Moduls: Er ändert sich für alle Module, die ihn teilen.
+/// - Automatisch ergänzte Pakete: Sie wandern bearbeitet in den Vorspann
+///   des Dokuments (der Kern ergänzt sie dann nicht mehr).
+///
+/// Fest bleiben nur `\begin{document}` und `\end{document}`.
+pub fn plan_free_change(
+    project: &Project,
+    generated: &Generated,
+    change: &SourceChange,
+) -> SourcePlan {
+    match plan_source_change(project, generated, change) {
+        SourcePlan::Convert { command, .. } => SourcePlan::Apply(command),
+        SourcePlan::Reject(reason) => plan_header_change(project, generated, change)
+            .map_or(SourcePlan::Reject(reason), SourcePlan::Apply),
+        apply => apply,
+    }
+}
+
+fn plan_header_change(project: &Project, g: &Generated, change: &SourceChange) -> Option<Command> {
+    let SourceChange { from, to, insert } = change;
+    let block = g.header.iter().find(|b| b.start <= *from && *to <= b.end)?;
+    let edited = format!(
+        "{}{}{}",
+        &g.text[block.start..*from],
+        insert,
+        &g.text[*to..block.end]
+    );
+    match &block.kind {
+        HeaderKind::Packages => {
+            let mut preamble = project.preamble.trim_end().to_owned();
+            preamble.push('\n');
+            preamble.push_str(edited.trim_end());
+            Some(Command::SetPreamble { source: preamble })
+        }
+        HeaderKind::ModulePreamble(modules) => Some(Command::SetModulePreamble {
+            modules: modules.clone(),
+            source: edited.trim_end().to_owned(),
+        }),
     }
 }
 

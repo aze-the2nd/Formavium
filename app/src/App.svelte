@@ -24,9 +24,12 @@
   import { openMenuBelow, type MenuItem } from './lib/menus.svelte';
   import { clearResources } from './lib/resources';
   import { dismissToast, notify, toastState } from './lib/toast.svelte';
-  import { checkForUpdate, installUpdate, startAutoUpdate, updateState } from './lib/updates.svelte';
+  import { checkForUpdate, installUpdate, updateState } from './lib/updates.svelte';
+  import { setNerd, settings } from './lib/settings.svelte';
+  import { isAlreadyOpen, type OpenResult, type ShellApi } from './lib/shell';
   import {
     call,
+    callTab,
     invokeApp,
     isTauri,
     pickDir,
@@ -41,6 +44,9 @@
     type Preview,
     type SourceEditResult,
   } from './lib/api';
+
+  // Dokumentansicht eines Tabs; die Tabs selbst verwaltet die Shell.
+  let { shell }: { shell: ShellApi } = $props();
 
   let doc = $state<Doc | null>(null);
   let preview = $state<Preview | null>(null);
@@ -76,39 +82,17 @@
   }
 
   let pollTimer: ReturnType<typeof setInterval>;
-  let unlistenClose: (() => void) | undefined;
   onMount(async () => {
     doc = (await guarded(() => call<Doc | null>('state'))) ?? null;
     pollTimer = setInterval(pollPreview, 300);
     pollPreview();
-    guardClose();
     loadLibrary();
-    startAutoUpdate(() => !doc);
   });
-  onDestroy(() => {
-    clearInterval(pollTimer);
-    unlistenClose?.();
-  });
-
-  /** Fenster nicht mit ungespeicherten Änderungen schließen, ohne zu fragen. */
-  async function guardClose() {
-    if (!isTauri) return;
-    const { getCurrentWindow } = await import('@tauri-apps/api/window');
-    unlistenClose = await getCurrentWindow().onCloseRequested(async (event) => {
-      if (!doc?.dirty) return;
-      const discard = await confirmDialog({
-        title: 'Ungespeicherte Änderungen',
-        message: `„${doc.title}“ wurde geändert und noch nicht gespeichert.`,
-        okLabel: 'Verwerfen und schließen',
-        cancelLabel: 'Zurück zum Dokument',
-        danger: true,
-      });
-      if (!discard) event.preventDefault();
-    });
-  }
+  onDestroy(() => clearInterval(pollTimer));
 
   $effect(() => {
     document.title = doc ? `${doc.title}${doc.dirty ? ' •' : ''} – Formavium` : 'Formavium';
+    shell.info({ title: doc?.title ?? null, dirty: doc?.dirty ?? false, path: doc?.path ?? null });
   });
 
   // --- Dokumentbefehle ---
@@ -134,7 +118,7 @@
   }
 
   async function sourceEdit(change: { base: number; from: number; to: number; insert: string }): Promise<Doc> {
-    let r = await call<SourceEditResult>('source_edit', change);
+    let r = await call<SourceEditResult>('source_edit', { ...change, nerd: settings.nerd });
     if (r.outcome === 'needs_conversion') {
       const ok = await confirmDialog({
         title: 'Visuelle Zuordnung aufheben?',
@@ -210,10 +194,16 @@
     });
   }
 
+  /** Ist in diesem Tab schon ein Dokument offen, kommt das neue in einen eigenen Tab. */
   async function openPath(path: string) {
-    if (!(await mayLeave())) return;
-    const d = await guarded(() => call<Doc>('open', { path }));
-    if (d) opened(d);
+    if (doc) {
+      if (await shell.inNewTab((tab) => callTab<OpenResult>(tab, 'open', { path }))) remember(path);
+      return;
+    }
+    const r = await guarded(() => call<OpenResult>('open', { path }));
+    if (isAlreadyOpen(r)) {
+      if (!shell.showTab(r.already_open)) notify('info', 'Dieses Dokument ist in einem anderen Fenster geöffnet.');
+    } else if (r) opened(r);
   }
 
   async function openDoc() {
@@ -222,9 +212,17 @@
   }
 
   async function newFromTemplate(t: LibTemplate) {
-    if (!(await mayLeave())) return;
     const path = await pickSave(`Neues Dokument aus „${t.name}“ anlegen`, fvm, `${defaultDir}${slug(t.name)}.fvm`);
     if (!path) return;
+    if (doc) {
+      let created: Doc | undefined;
+      const ok = await shell.inNewTab(async (tab) => (created = await callTab<Doc>(tab, 'new_document', { path, template: t.id })));
+      if (ok && created) {
+        remember(created.path);
+        notify('info', `Angelegt: ${created.path}`);
+      }
+      return;
+    }
     const d = await guarded(() => call<Doc>('new_document', { path, template: t.id }));
     if (d) {
       closeWorkshop();
@@ -260,12 +258,10 @@
     if (t) await newFromTemplate(t);
   }
 
+  /** Strg+W schließt den Tab (mit Rückfrage bei ungespeicherten Änderungen). */
   async function closeDoc() {
-    if (!doc || !(await mayLeave())) return;
-    await guarded(() => call('close'));
     closeWorkshop();
-    doc = null;
-    preview = null;
+    await shell.closeTab();
   }
 
   async function renameDoc() {
@@ -921,7 +917,10 @@
       { id: 'free-copy', title: 'Als freies LaTeX weiterführen …', group: 'Datei', enabled: has && !doc?.free, run: freeCopy },
       { id: 'free-new', title: 'Neues freies LaTeX-Dokument (Nerd-Modus) …', group: 'Datei', paletteOnly: true, run: newFree },
       { id: 'rename', title: 'Titel ändern …', group: 'Datei', enabled: has, run: renameDoc },
-      { id: 'close', title: 'Dokument schließen', group: 'Datei', keys: 'Strg+W', divider: true, enabled: has, run: closeDoc },
+      { id: 'tab-new', title: 'Neuer Tab', group: 'Datei', keys: 'Strg+T', divider: true, run: () => shell.newTab() },
+      { id: 'close', title: 'Tab schließen', group: 'Datei', keys: 'Strg+W', run: closeDoc },
+      { id: 'tab-next', title: 'Nächster Tab', group: 'Ansicht', keys: 'Strg+Tab', paletteOnly: true, run: () => shell.cycle(1) },
+      { id: 'tab-prev', title: 'Voriger Tab', group: 'Ansicht', keys: 'Strg+Umschalt+Tab', paletteOnly: true, run: () => shell.cycle(-1) },
 
       { id: 'insert-module', title: 'Modul aus der Bibliothek …', group: 'Einfügen', keys: 'Strg+M', enabled: has && !doc?.free, run: () => pickModule() },
       { id: 'insert-latex', title: 'LaTeX-Abschnitt', group: 'Einfügen', enabled: has && !doc?.free, run: insertLatex },
@@ -972,6 +971,7 @@
       ),
       { id: 'layout-reset', title: 'Anordnung zurücksetzen', group: 'Ansicht', divider: true, run: () => (layout = defaultLayout()) },
       { id: 'sync-scroll', title: 'Ansichten synchron scrollen', group: 'Ansicht', checked: syncScroll, run: () => setSyncScroll(!syncScroll) },
+      { id: 'nerd', title: 'Nerd-Modus: Quelltext frei bearbeiten', group: 'Ansicht', keys: 'Strg+Umschalt+N', checked: settings.nerd, run: () => setNerd(!settings.nerd) },
       ...tableModes.map(
         ([mode, label], i): Cmd => ({
           id: `table-mode:${mode}`,
@@ -1023,7 +1023,7 @@
       {#if doc}
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <span class="name" title="Doppelklick ändert den Titel" ondblclick={renameDoc}>{doc.title}</span>
-        {#if doc.free}<span class="nerd" title="Freies LaTeX-Dokument: alles im Quelltext, ohne Module">Nerd-Modus</span>{/if}
+        {#if doc.free}<span class="nerd" title="Freies LaTeX-Dokument: alles im Quelltext, ohne Module">Freies LaTeX</span>{/if}
         {#if doc.dirty}<span class="dirty" title="Ungespeicherte Änderungen">●</span>{/if}
         <span class="path" title={doc.path}>{doc.path}</span>
       {/if}
@@ -1031,6 +1031,23 @@
 
     <button class="search" title="Befehlspalette (Strg+K)" onclick={() => (showPalette = true)}>
       <span>Befehle suchen</span><kbd>Strg+K</kbd>
+    </button>
+
+    <button
+      class="nerd-switch"
+      class:on={settings.nerd || doc?.free}
+      role="switch"
+      aria-checked={settings.nerd || !!doc?.free}
+      title={doc?.free
+        ? 'Freies LaTeX-Dokument: immer frei bearbeitbar'
+        : settings.nerd
+          ? 'Nerd-Modus an: der ganze Quelltext ist bearbeitbar, Abschnitte werden bei Bedarf zu freiem LaTeX (Strg+Umschalt+N)'
+          : 'Nerd-Modus aus: im Quelltext nur Felder, Zellen und freie Abschnitte bearbeitbar (Strg+Umschalt+N)'}
+      disabled={!!doc?.free}
+      onclick={() => setNerd(!settings.nerd)}
+    >
+      <span class="track"><span class="knob"></span></span>
+      <span>Nerd</span>
     </button>
 
     <div class="views" role="group" aria-label="Ansichten">
@@ -1045,6 +1062,8 @@
       {/each}
     </div>
   </header>
+
+  {@render shell.tabs()}
 
   {#if doc}
     <main class="panes" class:arranging={paneDrag?.active} bind:this={panesEl}>
@@ -1298,7 +1317,8 @@
   .app {
     height: 100vh;
     display: grid;
-    grid-template-rows: auto 1fr auto;
+    /* Menüleiste, Tabs, Arbeitsfläche, Statuszeile */
+    grid-template-rows: auto auto 1fr auto;
   }
   .bar {
     display: flex;
@@ -1540,6 +1560,54 @@
   }
   .sync.on {
     color: var(--accent-strong);
+  }
+  .nerd-switch {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin-right: 10px;
+    padding: 3px 6px;
+    font: 600 11.5px var(--ui);
+    letter-spacing: 0.02em;
+    color: var(--muted);
+    background: none;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  .nerd-switch:hover:not(:disabled) {
+    color: var(--text);
+    border-color: var(--line);
+  }
+  .nerd-switch:disabled {
+    cursor: default;
+  }
+  .nerd-switch .track {
+    position: relative;
+    width: 26px;
+    height: 14px;
+    border-radius: 7px;
+    background: var(--line-strong);
+    transition: background 0.15s;
+  }
+  .nerd-switch .knob {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--panel);
+    transition: transform 0.15s;
+  }
+  .nerd-switch.on {
+    color: var(--warn);
+  }
+  .nerd-switch.on .track {
+    background: var(--warn);
+  }
+  .nerd-switch.on .knob {
+    transform: translateX(12px);
   }
   .nerd {
     font-size: 10px;

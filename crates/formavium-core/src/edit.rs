@@ -20,6 +20,12 @@ pub enum Command {
     SetPreamble {
         source: String,
     },
+    /// Vorspann von Modulen im Dokument setzen (alle mit bisher gleichem
+    /// Vorspann, damit er weiter nur einmal ausgegeben wird).
+    SetModulePreamble {
+        modules: Vec<ModuleRef>,
+        source: String,
+    },
     SetLatex {
         part: Id,
         source: String,
@@ -311,6 +317,18 @@ impl Workspace {
 fn apply_to(p: &mut Project, cmd: Command) -> Result<Option<Id>, EditError> {
     match cmd {
         Command::SetPreamble { source } => p.preamble = source,
+        Command::SetModulePreamble { modules, source } => {
+            for module in &modules {
+                if !p.modules.iter().any(|m| &m.reference() == module) {
+                    return Err(EditError::MissingModule(module.to_string()));
+                }
+            }
+            for m in p.modules.iter_mut() {
+                if modules.contains(&m.reference()) {
+                    m.preamble = source.clone();
+                }
+            }
+        }
         Command::SetLatex { part, source } => {
             let pt = p
                 .parts

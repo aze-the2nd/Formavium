@@ -39,11 +39,20 @@ entsteht dieser Ordner von selbst.
   Strg+1/2/3 ein- und ausblenden. Die Anordnung bleibt erhalten. Die
   Ansichten scrollen synchron; der visuelle Editor zeigt, wo im PDF eine
   neue Seite beginnt.
-- **Nerd-Modus:** Ein freies LaTeX-Dokument ist reiner Quelltext mit
-  PDF-Vorschau, ohne Module und ohne Schutz (Vorlage „Freies LaTeX“ oder
-  Datei → Als freies LaTeX weiterführen, eine Kopie). Geführte Dokumente
-  bleiben geschützt. Die Vervollständigung im Quelltext kennt LaTeX-Befehle
-  und die Befehle der eigenen Vorlagen; Strg+Umschalt+L schlägt sie nach.
+- **Tabs und Fenster:** Mehrere Dokumente sind gleichzeitig offen, je eines
+  pro Tab (Strg+T, Strg+Tab, Strg+W). Ein Tab lässt sich umordnen, in die
+  Tab-Leiste eines anderen Fensters ziehen oder außerhalb loslassen; dann
+  öffnet er sich in einem eigenen Fenster, mit Verlauf und Vorschau.
+- **Nerd-Modus:** Der Schalter „Nerd“ in der Menüleiste (Strg+Umschalt+N)
+  gilt für alle Dokumente. Ist er an, ist der ganze Quelltext bearbeitbar:
+  Eine Änderung an der Struktur eines Moduls macht den Abschnitt ohne
+  Rückfrage zu freiem LaTeX (Strg+Z holt das Modul zurück), der Vorspann
+  eines Moduls ändert sich im Dokument, ergänzte Pakete wandern in den
+  Vorspann. Ist er aus, bleiben geführte Dokumente geschützt. Ein freies
+  LaTeX-Dokument (Vorlage „Freies LaTeX“ oder Datei → Als freies LaTeX
+  weiterführen) ist immer reiner Quelltext. Die Vervollständigung im
+  Quelltext kennt LaTeX-Befehle und die Befehle der eigenen Vorlagen;
+  Strg+Umschalt+L schlägt sie nach.
 - **Befehle:** Menüleiste und Befehlspalette (Strg+K) zeigen dieselben
   Befehle. Die Palette findet auch Module, Vorlagen und zuletzt geöffnete
   Dokumente. **F1** zeigt alle Tastenkürzel.

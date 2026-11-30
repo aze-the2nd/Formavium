@@ -4,26 +4,25 @@
 //! Nur für die Entwicklung. Die Bridge liest und schreibt beliebige Pfade
 //! und darf deshalb nur an localhost gebunden werden.
 //!
-//! * `POST /api/call` mit `{"name": "...", "args": {...}}` → JSON
-//! * `GET /api/pdf` → angezeigtes PDF, Revision im Kopf `X-Revision`
-//! * `GET /api/resource?path=bilder/x.png` → Bild neben der Arbeitsdatei
+//! * `POST /api/call` mit `{"tab": "t1", "name": "...", "args": {...}}` → JSON
+//! * `GET /api/pdf?tab=t1` → angezeigtes PDF, Revision im Kopf `X-Revision`
+//! * `GET /api/resource?tab=t1&path=bilder/x.png` → Bild neben der Arbeitsdatei
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 
-use formavium_session::Session;
+use formavium_session::{Hub, Session};
 use serde_json::{json, Value};
 
 fn main() {
     let addr = std::env::var("FORMAVIUM_BRIDGE_ADDR").unwrap_or_else(|_| "127.0.0.1:8787".into());
     let listener = TcpListener::bind(&addr).unwrap_or_else(|e| panic!("{addr}: {e}"));
     eprintln!("formavium-devbridge hört auf http://{addr}");
-    let mut session = Session::default();
     // Eigene Bibliothek für die Entwicklung, abseits der Projektdateien.
     let library = std::env::var("FORMAVIUM_LIBRARY").unwrap_or_else(|_| "out/bibliothek".into());
-    session.set_library_dir(Some(library.into()));
-    let session = Arc::new(Mutex::new(session));
+    let engine = Session::default().engine();
+    let session = Arc::new(Mutex::new(Hub::new(engine, Some(library.into()))));
     for stream in listener.incoming().flatten() {
         let session = Arc::clone(&session);
         std::thread::spawn(move || {
@@ -34,7 +33,7 @@ fn main() {
     }
 }
 
-fn handle(stream: TcpStream, session: &Mutex<Session>) -> std::io::Result<()> {
+fn handle(stream: TcpStream, session: &Mutex<Hub>) -> std::io::Result<()> {
     let mut reader = BufReader::new(stream.try_clone()?);
     let mut request_line = String::new();
     reader.read_line(&mut request_line)?;
@@ -59,9 +58,10 @@ fn handle(stream: TcpStream, session: &Mutex<Session>) -> std::io::Result<()> {
     match (method, path.split('?').next().unwrap_or("")) {
         ("POST", "/api/call") => {
             let req: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+            let tab = req["tab"].as_str().unwrap_or("");
             let name = req["name"].as_str().unwrap_or("");
             let args = req.get("args").cloned().unwrap_or(json!({}));
-            let result = session.lock().expect("Sitzung").call(name, &args);
+            let result = session.lock().expect("Sitzung").call(tab, name, &args);
             let (status, payload) = match result {
                 Ok(v) => ("200 OK", json!({ "ok": v })),
                 Err(e) => ("200 OK", json!({ "error": e })),
@@ -74,7 +74,13 @@ fn handle(stream: TcpStream, session: &Mutex<Session>) -> std::io::Result<()> {
                 payload.to_string().as_bytes(),
             )
         }
-        ("GET", "/api/pdf") => match session.lock().expect("Sitzung").pdf() {
+        ("GET", "/api/pdf") => match session
+            .lock()
+            .expect("Sitzung")
+            .session(&query(path, "tab"))
+            .ok()
+            .and_then(|s| s.pdf())
+        {
             Some((rev, bytes)) => respond(
                 &mut out,
                 "200 OK",
@@ -85,17 +91,30 @@ fn handle(stream: TcpStream, session: &Mutex<Session>) -> std::io::Result<()> {
             None => respond(&mut out, "404 Not Found", "text/plain", &[], b"kein PDF"),
         },
         ("GET", "/api/resource") => {
-            let rel = path
-                .split_once("?path=")
-                .map(|(_, q)| percent_decode(q))
-                .unwrap_or_default();
-            match session.lock().expect("Sitzung").resource(&rel) {
+            let rel = query(path, "path");
+            let mut hub = session.lock().expect("Sitzung");
+            match hub
+                .session(&query(path, "tab"))
+                .ok()
+                .and_then(|s| s.resource(&rel))
+            {
                 Some((mime, bytes)) => respond(&mut out, "200 OK", mime, &[], &bytes),
                 None => respond(&mut out, "404 Not Found", "text/plain", &[], b"fehlt"),
             }
         }
         _ => respond(&mut out, "404 Not Found", "text/plain", &[], b"unbekannt"),
     }
+}
+
+/// Wert eines Parameters der Adresse, dekodiert.
+fn query(path: &str, key: &str) -> String {
+    path.split_once('?')
+        .map(|(_, q)| q)
+        .unwrap_or("")
+        .split('&')
+        .find_map(|kv| kv.split_once('=').filter(|(k, _)| *k == key))
+        .map(|(_, v)| percent_decode(v))
+        .unwrap_or_default()
 }
 
 fn percent_decode(s: &str) -> String {

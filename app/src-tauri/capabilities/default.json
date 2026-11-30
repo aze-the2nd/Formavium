@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Rechte des Hauptfensters: Kern-Grundfunktionen, Dateidialoge, Updates und das Schließen nach der Rückfrage zu ungespeicherten Änderungen. Adressen öffnet nur der eigene Befehl open_repo_url.",
-  "windows": ["main"],
+  "description": "Rechte aller Fenster (Hauptfenster und Fenster mit herausgezogenen Tabs): Kern-Grundfunktionen, Dateidialoge, Updates und das Schließen nach der Rückfrage zu ungespeicherten Änderungen. Adressen öffnet nur der eigene Befehl open_repo_url.",
+  "windows": ["main", "fenster-*"],
   "permissions": [
     "core:default",
     "core:window:allow-destroy",

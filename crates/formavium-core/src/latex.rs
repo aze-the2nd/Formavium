@@ -7,8 +7,8 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use crate::model::{
-    Align, Column, Element, ElementKind, Id, ModuleInstance, ModuleRef, PartContent, Project, Row,
-    TableLatex, Text, UnitPlacement, Value, LIST_COLUMN,
+    Align, Column, Element, ElementKind, Id, ModuleDef, ModuleInstance, ModuleRef, PartContent,
+    Project, Row, TableLatex, Text, UnitPlacement, Value, LIST_COLUMN,
 };
 
 /// Herkunft eines Bereichs im erzeugten Quelltext.
@@ -108,6 +108,25 @@ pub struct Generated {
     pub resources: BTreeSet<String>,
     /// Bereiche der Dokumentteile in Dokumentreihenfolge.
     pub part_ranges: Vec<PartRange>,
+    /// Von Formavium ergänzte Zeilen zwischen Vorspann und
+    /// `\begin{document}`: Pakete und Vorspann der Module.
+    pub header: Vec<HeaderBlock>,
+}
+
+/// Erzeugter Abschnitt im Kopf des Dokuments.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeaderBlock {
+    pub start: usize,
+    pub end: usize,
+    pub kind: HeaderKind,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HeaderKind {
+    /// Automatisch ergänzte `\usepackage`-Zeilen.
+    Packages,
+    /// Vorspann dieser Module (gleicher Text, nur einmal ausgegeben).
+    ModulePreamble(Vec<ModuleRef>),
 }
 
 impl Generated {
@@ -322,19 +341,40 @@ pub fn generate(project: &Project) -> Generated {
     // Bilder aus freiem LaTeX (etwa ein Logo in der Kopfzeile).
     scan_graphics(&project.preamble, &mut w.out.resources);
     let packages = required_packages(project);
+    let start = w.out.text.len();
     for pkg in packages {
         if !project.preamble.contains(pkg) {
             let _ = writeln!(w.out.text, "\\usepackage{{{pkg}}}");
         }
+    }
+    if w.out.text.len() > start {
+        let end = w.out.text.len();
+        w.out.header.push(HeaderBlock {
+            start,
+            end,
+            kind: HeaderKind::Packages,
+        });
     }
     // Vorspann der Module, jeder Text nur einmal.
     let mut seen = BTreeSet::new();
     for def in &project.modules {
         let pre = def.preamble.trim();
         if !pre.is_empty() && seen.insert(pre) {
+            let start = w.out.text.len();
             w.push(pre);
             w.push("\n");
             scan_graphics(pre, &mut w.out.resources);
+            let users = project
+                .modules
+                .iter()
+                .filter(|m| m.preamble.trim() == pre)
+                .map(ModuleDef::reference)
+                .collect();
+            w.out.header.push(HeaderBlock {
+                start,
+                end: w.out.text.len(),
+                kind: HeaderKind::ModulePreamble(users),
+            });
         }
     }
     w.push("\\begin{document}\n");
