@@ -155,6 +155,20 @@
     return true;
   }
 
+  /** Unter neuem Namen speichern; Bilder kommen mit in den neuen Ordner. */
+  async function saveAs(): Promise<boolean> {
+    if (!doc) return false;
+    const path = await pickSave('Speichern unter', fvm, doc.path);
+    if (!path) return false;
+    const d = await enqueue(() => guarded(() => call<Doc>('save_as', { path })));
+    if (!d) return false;
+    clearResources();
+    doc = d;
+    remember(d.path);
+    notify('info', `Gespeichert unter: ${d.path}`);
+    return true;
+  }
+
   // Zuletzt geöffnete Dokumente (nur auf diesem Rechner gemerkt).
   function loadRecent(): string[] {
     try {
@@ -911,6 +925,7 @@
         }),
       ),
       { id: 'save', title: 'Speichern', group: 'Datei', keys: 'Strg+S', divider: true, enabled: has, run: save },
+      { id: 'save-as', title: 'Speichern unter …', group: 'Datei', keys: 'Strg+Umschalt+S', enabled: has, run: saveAs },
       { id: 'pdf', title: 'Als PDF speichern …', group: 'Datei', keys: 'Strg+P', divider: true, enabled: has && !!preview?.shown_revision, run: savePdf },
       { id: 'export', title: 'LaTeX exportieren …', group: 'Datei', keys: 'Strg+Umschalt+E', enabled: has, run: exportLatex },
       { id: 'template', title: 'Als Vorlage speichern …', group: 'Datei', divider: true, enabled: has, run: saveTemplate },

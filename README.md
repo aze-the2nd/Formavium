@@ -39,6 +39,9 @@ entsteht dieser Ordner von selbst.
   Strg+1/2/3 ein- und ausblenden. Die Anordnung bleibt erhalten. Die
   Ansichten scrollen synchron; der visuelle Editor zeigt, wo im PDF eine
   neue Seite beginnt.
+- **Speichern unter** (Strg+Umschalt+S): legt das Dokument in einem eigenen
+  Ordner unter neuem Namen ab und nimmt seine Bilder mit; Verlauf und
+  Vorschau bleiben.
 - **Tabs und Fenster:** Mehrere Dokumente sind gleichzeitig offen, je eines
   pro Tab (Strg+T, Strg+Tab, Strg+W). Ein Tab lässt sich umordnen, in die
   Tab-Leiste eines anderen Fensters ziehen oder außerhalb loslassen; dann

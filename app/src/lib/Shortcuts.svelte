@@ -16,6 +16,7 @@
         ['Strg+N', 'Neues Dokument aus einer Vorlage'],
         ['Strg+O', 'Dokument öffnen'],
         ['Strg+S', 'Speichern'],
+        ['Strg+Umschalt+S', 'Speichern unter (Bilder kommen mit)'],
         ['Strg+P', 'Als PDF speichern'],
         ['Strg+Umschalt+E', 'LaTeX exportieren'],
         ['Strg+W', 'Tab schließen'],

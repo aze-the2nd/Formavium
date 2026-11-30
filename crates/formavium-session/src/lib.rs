@@ -396,6 +396,12 @@ impl Session {
                 self.save()?;
                 self.doc_json()?
             }
+            // Unter neuem Namen speichern: Bilder wandern mit, Verlauf bleibt.
+            "save_as" => {
+                let path: PathBuf = arg(args, "path")?;
+                self.save_as(&path)?;
+                self.doc_json()?
+            }
             "preview" => serde_json::to_value(self.preview()?).map_err(|e| e.to_string())?,
             // --- Zuordnung PDF ↔ Dokument (SyncTeX des angezeigten PDFs) ---
             "sync" => match self.shown_sync() {
@@ -729,6 +735,51 @@ impl Session {
         doc.stamp = Some(stamp);
         let rev = doc.ws.revision();
         doc.ws.mark_saved(rev);
+        Ok(())
+    }
+
+    fn save_as(&mut self, path: &Path) -> R<()> {
+        let path = own_folder(path);
+        let doc = self.doc_mut()?;
+        if path == doc.path {
+            return self.save();
+        }
+        if path.exists() {
+            return Err(format!("{} existiert bereits", path.display()));
+        }
+        let from = project_dir(&doc.path);
+        let to = project_dir(&path);
+        std::fs::create_dir_all(&to).map_err(|e| e.to_string())?;
+        // Alle Dateien, auf die das Dokument verweist (Bilder, Logo).
+        let mut files: Vec<String> = doc.generated.resources.iter().cloned().collect();
+        for part in &doc.ws.project().parts {
+            if let PartContent::Module(inst) = &part.content {
+                for v in inst.values.values() {
+                    if let Value::Image(rel) = v {
+                        files.push(rel.clone());
+                    }
+                }
+            }
+        }
+        for rel in files {
+            if !is_safe_resource_path(&rel) {
+                continue;
+            }
+            let src = from.join(&rel);
+            let dst = to.join(&rel);
+            if src.is_file() && !dst.exists() {
+                if let Some(parent) = dst.parent() {
+                    std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                }
+                std::fs::copy(&src, &dst).map_err(|e| e.to_string())?;
+            }
+        }
+        let stamp = io::save(&path, doc.ws.project(), None).map_err(|e| e.to_string())?;
+        doc.path = path;
+        doc.stamp = Some(stamp);
+        let rev = doc.ws.revision();
+        doc.ws.mark_saved(rev);
+        doc.requested = 0;
         Ok(())
     }
 
