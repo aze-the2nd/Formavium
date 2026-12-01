@@ -121,6 +121,65 @@ fn own_folder(path: &Path) -> PathBuf {
     }
 }
 
+/// Gehört der Ordner allein diesem Dokument? Liegt dort noch eine andere
+/// Arbeitsdatei, teilen sich mehrere Dokumente den Ordner.
+fn dir_belongs_to(dir: &Path, doc: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    entries.flatten().all(|e| {
+        let p = e.path();
+        Some(e.file_name().as_os_str()) == doc.file_name()
+            || !p.extension().is_some_and(|x| x.eq_ignore_ascii_case("fvm"))
+    })
+}
+
+/// Kopiert den Ordner eines Dokuments für „Speichern unter“. Bleiben zurück:
+/// Dateien unter dem alten Namen (`alt.fvm`, `alt.pdf`, `alt.synctex.gz` …),
+/// halb geschriebene Zwischendateien, Verknüpfungen und der Zielordner selbst
+/// (falls er im alten Ordner liegt). Vorhandenes wird nicht überschrieben.
+fn copy_document_dir(from: &Path, to: &Path, doc: &Path) -> std::io::Result<()> {
+    let stem = doc
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    let target = std::fs::canonicalize(to)?;
+    copy_tree(from, to, &target, &|name: &str| {
+        let lower = name.to_lowercase();
+        lower.starts_with(&format!("{stem}."))
+    })
+}
+
+fn copy_tree(
+    from: &Path,
+    to: &Path,
+    target: &Path,
+    skip_top: &dyn Fn(&str) -> bool,
+) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        let kind = entry.file_type()?;
+        if kind.is_symlink() || skip_top(&name) || (name.starts_with('.') && name.contains(".tmp-"))
+        {
+            continue;
+        }
+        let src = entry.path();
+        let dst = to.join(&*name);
+        if kind.is_dir() {
+            if std::fs::canonicalize(&src).is_ok_and(|c| c == target) {
+                continue;
+            }
+            std::fs::create_dir_all(&dst)?;
+            copy_tree(&src, &dst, target, &|_| false)?;
+        } else if kind.is_file() && !dst.exists() {
+            std::fs::copy(&src, &dst)?;
+        }
+    }
+    Ok(())
+}
+
 impl Session {
     pub fn new(engine: Arc<dyn Engine>) -> Self {
         let library = Library::new(None);
@@ -399,8 +458,10 @@ impl Session {
             // Unter neuem Namen speichern: Bilder wandern mit, Verlauf bleibt.
             "save_as" => {
                 let path: PathBuf = arg(args, "path")?;
-                self.save_as(&path)?;
-                self.doc_json()?
+                let missing = self.save_as(&path)?;
+                let mut doc = self.doc_json()?;
+                doc["missing"] = json!(missing);
+                doc
             }
             "preview" => serde_json::to_value(self.preview()?).map_err(|e| e.to_string())?,
             // --- Zuordnung PDF ↔ Dokument (SyncTeX des angezeigten PDFs) ---
@@ -738,11 +799,19 @@ impl Session {
         Ok(())
     }
 
-    fn save_as(&mut self, path: &Path) -> R<()> {
+    /// Speichert unter neuem Namen und nimmt die Dateien des Dokuments mit.
+    ///
+    /// Gehört der bisherige Ordner allein diesem Dokument, wandert sein ganzer
+    /// Inhalt mit (Bilder, Unterordner, eigene Dateien); nur die Dateien unter
+    /// dem alten Namen (`alt.fvm`, `alt.pdf`, `alt.tex` …) bleiben zurück.
+    /// Teilt sich das Dokument den Ordner mit anderen, kommen nur die Dateien
+    /// mit, auf die es verweist. Liefert verwiesene Dateien, die fehlen.
+    fn save_as(&mut self, path: &Path) -> R<Vec<String>> {
         let path = own_folder(path);
         let doc = self.doc_mut()?;
         if path == doc.path {
-            return self.save();
+            self.save()?;
+            return Ok(Vec::new());
         }
         if path.exists() {
             return Err(format!("{} existiert bereits", path.display()));
@@ -750,6 +819,13 @@ impl Session {
         let from = project_dir(&doc.path);
         let to = project_dir(&path);
         std::fs::create_dir_all(&to).map_err(|e| e.to_string())?;
+        let same_dir = matches!(
+            (std::fs::canonicalize(&from), std::fs::canonicalize(&to)),
+            (Ok(a), Ok(b)) if a == b
+        );
+        if !same_dir && dir_belongs_to(&from, &doc.path) {
+            copy_document_dir(&from, &to, &doc.path).map_err(|e| e.to_string())?;
+        }
         // Alle Dateien, auf die das Dokument verweist (Bilder, Logo).
         let mut files: Vec<String> = doc.generated.resources.iter().cloned().collect();
         for part in &doc.ws.project().parts {
@@ -761,10 +837,11 @@ impl Session {
                 }
             }
         }
+        files.retain(|rel| is_safe_resource_path(rel));
+        files.sort();
+        files.dedup();
+        let mut missing = Vec::new();
         for rel in files {
-            if !is_safe_resource_path(&rel) {
-                continue;
-            }
             let src = from.join(&rel);
             let dst = to.join(&rel);
             if src.is_file() && !dst.exists() {
@@ -773,6 +850,9 @@ impl Session {
                 }
                 std::fs::copy(&src, &dst).map_err(|e| e.to_string())?;
             }
+            if !dst.is_file() {
+                missing.push(rel);
+            }
         }
         let stamp = io::save(&path, doc.ws.project(), None).map_err(|e| e.to_string())?;
         doc.path = path;
@@ -780,7 +860,7 @@ impl Session {
         let rev = doc.ws.revision();
         doc.ws.mark_saved(rev);
         doc.requested = 0;
-        Ok(())
+        Ok(missing)
     }
 
     /// Legt ein Bild unter eindeutigem Namen im Ordner `bilder` neben der

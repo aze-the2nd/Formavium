@@ -208,3 +208,89 @@ fn images_are_imported_from_bytes_and_served_for_display() {
     assert_eq!(rows.len(), 3);
     assert_eq!(rows[2]["cells"], json!(["", "", "", ""]));
 }
+
+/// Legt das Beispieldokument an und liefert die Sitzung und seinen Ordner.
+fn sample(root: &std::path::Path) -> (Session, std::path::PathBuf) {
+    let mut s = Session::default();
+    s.call("new_sample", &json!({ "path": root.join("anleitung.fvm") }))
+        .unwrap();
+    (s, root.join("anleitung"))
+}
+
+#[test]
+fn save_as_takes_the_whole_document_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, old) = sample(dir.path());
+    std::fs::write(old.join("bilder/unbenutzt.jpg"), b"x").unwrap();
+    std::fs::create_dir_all(old.join("anhang/tief")).unwrap();
+    std::fs::write(old.join("anhang/notiz.txt"), b"n").unwrap();
+    std::fs::write(old.join("anhang/tief/plan.pdf"), b"%PDF-").unwrap();
+    std::fs::write(old.join("anleitung.pdf"), b"%PDF-").unwrap();
+    std::fs::write(old.join("anleitung.synctex.gz"), b"s").unwrap();
+
+    let doc = s
+        .call("save_as", &json!({ "path": dir.path().join("neu.fvm") }))
+        .unwrap();
+    let new = dir.path().join("neu");
+    assert_eq!(doc["path"], json!(new.join("neu.fvm")));
+    assert_eq!(doc["missing"], json!([]));
+    for rel in [
+        "neu.fvm",
+        "bilder/beispiel.png",
+        "bilder/unbenutzt.jpg",
+        "anhang/notiz.txt",
+        "anhang/tief/plan.pdf",
+    ] {
+        assert!(new.join(rel).is_file(), "{rel} fehlt");
+    }
+    // Dateien unter dem alten Namen gehören zum alten Dokument.
+    for rel in ["anleitung.fvm", "anleitung.pdf", "anleitung.synctex.gz"] {
+        assert!(
+            !new.join(rel).exists(),
+            "{rel} hätte nicht mitkommen sollen"
+        );
+    }
+    // Das Original bleibt vollständig.
+    assert!(old.join("anleitung.fvm").is_file());
+    assert!(old.join("anhang/tief/plan.pdf").is_file());
+}
+
+#[test]
+fn save_as_into_a_subfolder_of_the_old_folder_does_not_recurse() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, old) = sample(dir.path());
+    let doc = s
+        .call("save_as", &json!({ "path": old.join("kopie.fvm") }))
+        .unwrap();
+    let new = old.join("kopie");
+    assert_eq!(doc["path"], json!(new.join("kopie.fvm")));
+    assert!(new.join("bilder/beispiel.png").is_file());
+    assert!(!new.join("kopie").exists());
+}
+
+#[test]
+fn save_as_from_a_shared_folder_takes_only_referenced_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, old) = sample(dir.path());
+    // Ein zweites Dokument im selben Ordner: Der Ordner gehört nicht allein uns.
+    std::fs::write(old.join("anderes.fvm"), b"{}").unwrap();
+    std::fs::write(old.join("fremd.txt"), b"f").unwrap();
+    s.call("save_as", &json!({ "path": dir.path().join("neu.fvm") }))
+        .unwrap();
+    let new = dir.path().join("neu");
+    assert!(new.join("bilder/beispiel.png").is_file());
+    assert!(!new.join("fremd.txt").exists());
+    assert!(!new.join("anderes.fvm").exists());
+}
+
+#[test]
+fn save_as_reports_referenced_files_that_are_missing() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, old) = sample(dir.path());
+    std::fs::remove_file(old.join("bilder/beispiel.png")).unwrap();
+    let doc = s
+        .call("save_as", &json!({ "path": dir.path().join("neu.fvm") }))
+        .unwrap();
+    assert_eq!(doc["missing"], json!(["bilder/beispiel.png"]));
+    assert!(dir.path().join("neu/neu.fvm").is_file());
+}

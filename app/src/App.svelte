@@ -155,17 +155,25 @@
     return true;
   }
 
-  /** Unter neuem Namen speichern; Bilder kommen mit in den neuen Ordner. */
+  /** Unter neuem Namen speichern; Bilder und Unterordner kommen mit in den neuen Ordner. */
   async function saveAs(): Promise<boolean> {
     if (!doc) return false;
     const path = await pickSave('Speichern unter', fvm, doc.path);
     if (!path) return false;
-    const d = await enqueue(() => guarded(() => call<Doc>('save_as', { path })));
+    const d = await enqueue(() => guarded(() => call<Doc & { missing?: string[] }>('save_as', { path })));
     if (!d) return false;
+    const { missing = [], ...saved } = d;
     clearResources();
-    doc = d;
-    remember(d.path);
-    notify('info', `Gespeichert unter: ${d.path}`);
+    doc = saved;
+    remember(saved.path);
+    if (missing.length) {
+      notify(
+        'error',
+        `Gespeichert unter: ${saved.path}. ${missing.length === 1 ? 'Diese Datei fehlte schon vorher' : 'Diese Dateien fehlten schon vorher'} und kam nicht mit: ${missing.join(', ')}`,
+      );
+    } else {
+      notify('info', `Gespeichert unter: ${saved.path} (mit Bildern und Unterordnern)`);
+    }
     return true;
   }
 
