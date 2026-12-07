@@ -300,8 +300,13 @@ pub struct TableLatex {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub head: String,
     /// Eine Zeile. `#1` bis `#9` stehen für die Zellen in Spaltenfolge,
-    /// `##` für ein `#`. Die Fortsetzung einer verbundenen Zelle ist leer.
+    /// `##` für ein `#`. Die Fortsetzung einer verbundenen Zelle ist leer,
+    /// oder `merged`, wenn gesetzt.
     pub row: String,
+    /// Steht statt einer Fortsetzung einer verbundenen Zelle, etwa
+    /// `\verbunden`. So unterscheidet der Satz „verbunden“ von „leer“.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub merged: String,
     /// Nach der letzten Zeile.
     #[serde(default)]
     pub end: String,

@@ -507,6 +507,7 @@ fn table_with_own_layout_fills_its_row_template() {
         head: format!("{bs}kopf{{#1}}{{#3}}"),
         row: format!("{bs}zeile{{#1}}{{#3}}{{#2}}##"),
         end: format!("{bs}end{{eigen}}"),
+        merged: String::new(),
     });
     let first = p.parts[1].id.clone();
     let mut ws = Workspace::new(p);
@@ -534,6 +535,19 @@ fn table_with_own_layout_fills_its_row_template() {
     assert_eq!(lines[3], format!("{bs}zeile{{}}{{12,5}}{{4~Stk.}}#"));
     assert!(!text.contains(&format!("{bs}begin{{tabular}}")));
     assert!(!body.contains("multirow"));
+
+    // Mit Marke steht sie statt der leeren Fortsetzung; eine leere, nicht
+    // verbundene Zelle bleibt leer.
+    let mut p = ws.project().clone();
+    let ElementKind::Row { children } = &mut p.modules[0].body[1].kind else {
+        panic!("Anordnung erwartet")
+    };
+    let ElementKind::Table { latex: Some(l), .. } = &mut children[0].kind else {
+        panic!("Tabelle erwartet")
+    };
+    l.merged = format!("{bs}verbunden");
+    let g = generate(&p);
+    assert!(g.text.contains(&format!("{bs}zeile{{{bs}verbunden}}{{12,5}}{{4~Stk.}}#")));
 
     // Spalten stehen fest.
     let r = ws.revision();

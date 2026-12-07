@@ -139,6 +139,7 @@ fn table_with_own_layout_maps_cells() {
         head: String::new(),
         row: r"\kd{#1}{#2}{#3}".into(),
         end: r"\hline\end{tabular}".into(),
+        merged: String::new(),
     });
     p.preamble.push_str(
         "\n\\newcommand{\\kd}[3]{\\if\\relax\\detokenize{#1}\\relax\\cline{2-3}\\else\\hline\\fi #1&#2&#3\\\\}",

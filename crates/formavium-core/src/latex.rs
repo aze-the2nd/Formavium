@@ -1099,8 +1099,10 @@ fn emit_table_template(
         for (ri, row) in data.iter().enumerate() {
             fill_template(w, &template.row, |w, i| {
                 let Some(c) = cols.get(i) else { return };
-                // Fortsetzung einer verbundenen Zelle: leer.
+                // Fortsetzung einer verbundenen Zelle: leer oder die Marke
+                // aus der Vorlage.
                 if ri > 0 && row.merged.contains(&c.id) {
+                    w.push(&template.merged);
                     return;
                 }
                 let cell = row.cells.get(&c.id).map(String::as_str).unwrap_or("");
